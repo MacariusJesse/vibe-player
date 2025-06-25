@@ -102,45 +102,44 @@ test.describe("Vibe Player V2 E2E", () => {
     expect(timeAfterPauseAndDelay).toBe(timeAfterPause);
   });
 
-  test(
-    "should seek audio interactively (mousedown, input, mouseup) and resume if playing",
-    async ({ page }) => {
-      await playerPage.loadAudioFile(TEST_AUDIO_FILE);
-      await playerPage.expectControlsToBeReadyForPlayback();
+  test("should seek audio interactively (mousedown, input, mouseup) and resume if playing", async ({
+    page,
+  }) => {
+    await playerPage.loadAudioFile(TEST_AUDIO_FILE);
+    await playerPage.expectControlsToBeReadyForPlayback();
 
-      // 1. Start playback and verify it's running
-      await playerPage.playButton.click();
-      await expect(playerPage.playButton).toHaveText(/Pause/);
-      await expect(playerPage.timeDisplay).not.toHaveText(/^0:00 \//, {
-        timeout: 5000,
-      });
+    // 1. Start playback and verify it's running
+    await playerPage.playButton.click();
+    await expect(playerPage.playButton).toHaveText(/Pause/);
+    await expect(playerPage.timeDisplay).not.toHaveText(/^0:00 \//, {
+      timeout: 5000,
+    });
 
-      const durationSeconds = await playerPage.getDuration();
-      expect(
-        durationSeconds,
-        "Duration should be greater than 0",
-      ).toBeGreaterThan(0);
-      const targetSeekTimeSeconds = durationSeconds / 2;
+    const durationSeconds = await playerPage.getDuration();
+    expect(
+      durationSeconds,
+      "Duration should be greater than 0",
+    ).toBeGreaterThan(0);
+    const targetSeekTimeSeconds = durationSeconds / 2;
 
-      // 2. Perform the entire interactive seek using the new robust helper.
-      // THIS IS THE CORRECTED CALL
-      await playerPage.setSliderValue(
-        playerPage.seekSliderInput,
-        String(targetSeekTimeSeconds),
-      );
+    // 2. Perform the entire interactive seek using the new robust helper.
+    // THIS IS THE CORRECTED CALL
+    await playerPage.setSliderValue(
+      playerPage.seekSliderInput,
+      String(targetSeekTimeSeconds),
+    );
 
-      // 3. Assert audio resumes playing automatically, since it was playing before the seek.
-      await expect(playerPage.playButton).toHaveText(/Pause/, {
-        timeout: 2000,
-      });
+    // 3. Assert audio resumes playing automatically, since it was playing before the seek.
+    await expect(playerPage.playButton).toHaveText(/Pause/, {
+      timeout: 2000,
+    });
 
-      // 4. Assert the actual time has settled near the seek target.
-      await expect(async () => {
-        const currentTime = await playerPage.getCurrentTime();
-        expect(currentTime).toBeCloseTo(targetSeekTimeSeconds, 1);
-      }).toPass({ timeout: 5000 });
-    },
-  );
+    // 4. Assert the actual time has settled near the seek target.
+    await expect(async () => {
+      const currentTime = await playerPage.getCurrentTime();
+      expect(currentTime).toBeCloseTo(targetSeekTimeSeconds, 1);
+    }).toPass({ timeout: 5000 });
+  });
 
   test("should detect and display DTMF tones", async ({ page }) => {
     await playerPage.loadAudioFile(DTMF_TEST_AUDIO_FILE);
@@ -164,6 +163,29 @@ test.describe("Vibe Player V2 E2E", () => {
   });
 
   test.describe("URL State Serialization", () => {
+    test("should load VAD settings from URL parameters", async ({ page }) => {
+      // 1. Navigate to a URL with VAD parameters.
+      await page.goto(
+        playerPage.devServerUrl + "?vadPositive=0.85&vadNegative=0.25",
+      );
+
+      // 2. Load a file to trigger the full initialization.
+      await playerPage.loadAudioFile(TEST_AUDIO_FILE);
+      await playerPage.expectControlsToBeReadyForPlayback();
+
+      // 3. Assert that the VAD slider displays and its input value match the URL param.
+      await expect(playerPage.vadPositiveValueDisplay).toContainText(
+        "VAD Positive Threshold: 0.85",
+      );
+      await expect(playerPage.vadNegativeValueDisplay).toContainText(
+        "VAD Negative Threshold: 0.25",
+      );
+
+      // 4. Also check the input's value for completeness.
+      await expect(playerPage.vadPositiveSliderInput).toHaveValue("0.85");
+      await expect(playerPage.vadNegativeSliderInput).toHaveValue("0.25");
+    });
+
     test("should update URL when settings change", async ({ page }) => {
       await playerPage.loadAudioFile(TEST_AUDIO_FILE);
       await playerPage.expectControlsToBeReadyForPlayback();
@@ -389,5 +411,63 @@ test.describe("Vibe Player V2 E2E", () => {
     await expect(playerPage.dtmfDisplay).toHaveText(
       "1 2 3 A 4 5 6 B 7 8 9 C * 0 # D",
     );
+  });
+
+  test("should load an audio file via drag and drop", async ({ page }) => {
+    // 1. Locate the drop zone element. The main region is the best target.
+    const dropZone = page.locator(
+      'div[role="region"][aria-label*="Drop zone"]',
+    );
+
+    // 2. Perform the drag-and-drop action.
+    // Playwright handles the creation of the necessary DataTransfer object.
+    await dropZone.dragTo(dropZone, {
+      files: [TEST_AUDIO_FILE], // Use the path to the test file
+    });
+
+    // 3. Assert that the player becomes ready using the existing helper.
+    await playerPage.expectControlsToBeReadyForPlayback();
+
+    // 4. Verify the correct file name is displayed.
+    await expect(playerPage.fileNameDisplay).toHaveText("C.Noisy_Voice.wav");
+  });
+
+  test("should display an error toast when loading a non-existent URL", async ({
+    page,
+  }) => {
+    const badUrl = playerPage.devServerUrl + "test-audio/non-existent-file.mp3";
+
+    // 1. Fill the URL input and click load.
+    await playerPage.urlInput.fill(badUrl);
+    await playerPage.urlLoadButton.click();
+
+    // 2. Assert that an error toast appears.
+    const errorToast = page.locator('[data-sonner-toast][data-type="error"]');
+    await expect(errorToast).toBeVisible({ timeout: 10000 });
+    await expect(errorToast).toContainText(/Failed to fetch/i);
+
+    // 3. Assert that the player controls remain disabled.
+    await expect(playerPage.playButton).toBeDisabled();
+
+    // 4. Assert the status in the FileLoader also reflects the error.
+    const fileErrorMessage = page.getByTestId("file-error-message");
+    await expect(fileErrorMessage).toBeVisible();
+    await expect(fileErrorMessage).toContainText(/Failed to fetch/i);
+  });
+
+  test("should toggle play/pause with the Spacebar key", async ({ page }) => {
+    await playerPage.loadAudioFile(TEST_AUDIO_FILE);
+    await playerPage.expectControlsToBeReadyForPlayback();
+
+    // 1. Ensure focus is not on an input field by clicking the body.
+    await page.locator("body").click();
+
+    // 2. Press Spacebar to play.
+    await page.keyboard.press("Space");
+    await expect(playerPage.playButton).toHaveText(/Pause/i, { timeout: 2000 });
+
+    // 3. Press Spacebar again to pause.
+    await page.keyboard.press("Space");
+    await expect(playerPage.playButton).toHaveText(/Play/i, { timeout: 2000 });
   });
 });

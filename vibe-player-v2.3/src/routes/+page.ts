@@ -23,20 +23,37 @@ export const load: PageLoad = ({ url }) => {
     currentTime: url.searchParams.has(URL_HASH_KEYS.TIME)
       ? parseFloat(url.searchParams.get(URL_HASH_KEYS.TIME)!)
       : undefined,
-    // --- ADD THIS ---
     sourceUrl: url.searchParams.get(URL_HASH_KEYS.AUDIO_URL) ?? undefined,
   };
 
-  // Filter out undefined values
-  const filteredData = Object.fromEntries(
-    Object.entries(initialPlayerData).filter(
-      ([_, v]) => v !== undefined && v !== null,
-    ),
+  const initialAnalysisData = {
+    vadPositiveThreshold: url.searchParams.has(URL_HASH_KEYS.VAD_POSITIVE)
+      ? parseFloat(url.searchParams.get(URL_HASH_KEYS.VAD_POSITIVE)!)
+      : undefined,
+    vadNegativeThreshold: url.searchParams.has(URL_HASH_KEYS.VAD_NEGATIVE)
+      ? parseFloat(url.searchParams.get(URL_HASH_KEYS.VAD_NEGATIVE)!)
+      : undefined,
+  };
+
+  const filteredPlayerData = Object.fromEntries(
+    Object.entries(initialPlayerData).filter(([, v]) => v !== undefined),
   );
 
-  console.log("[+page.ts load] Parsed initial player data:", filteredData);
+  const filteredAnalysisData = Object.fromEntries(
+    Object.entries(initialAnalysisData).filter(([, v]) => v !== undefined),
+  );
+
+  console.log(
+    "[+page.ts load] Parsed initial player data:",
+    filteredPlayerData,
+  );
+  console.log(
+    "[+page.ts load] Parsed initial analysis data:",
+    filteredAnalysisData,
+  );
 
   return {
-    player: filteredData,
+    player: filteredPlayerData,
+    analysis: filteredAnalysisData,
   };
 };

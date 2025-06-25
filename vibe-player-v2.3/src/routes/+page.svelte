@@ -95,11 +95,31 @@
 
         // --- AUTO-LOAD FROM URL ---
         if (data.player?.sourceUrl) {
-            orchestrator.loadFromUrl(data.player.sourceUrl, data.player);
+            orchestrator.loadFromUrl(data.player.sourceUrl, { player: data.player, analysis: data.analysis });
         }
+
+        // --- START: ADD THIS BLOCK FOR KEYBOARD SHORTCUTS ---
+        const handleKeyDown = (event: KeyboardEvent) => {
+            // Ignore shortcuts if the user is typing in an input field.
+            const target = event.target as HTMLElement;
+            if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+                return;
+            }
+
+            if (event.code === 'Space') {
+                event.preventDefault(); // Prevent page scroll
+                if (get(playerStore).isPlayable) {
+                    audioEngine.togglePlayPause();
+                }
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        // --- END: ADD THIS BLOCK ---
 
         return () => {
             unsubscribeStatus();
+            window.removeEventListener('keydown', handleKeyDown); // Add cleanup
             console.log("Main page unmounted.");
         };
     });

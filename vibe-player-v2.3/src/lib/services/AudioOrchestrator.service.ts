@@ -6,6 +6,7 @@ import { statusStore } from "$lib/stores/status.store";
 import { analysisStore } from "$lib/stores/analysis.store";
 import audioEngine from "./audioEngine.service";
 import dtmfService from "./dtmf.service";
+import analysisService from "./analysis.service"; // <-- Add this import
 import spectrogramService from "./spectrogram.service";
 import { debounce } from "$lib/utils/async";
 import { updateUrlWithParams } from "$lib/utils/urlState";
@@ -15,6 +16,7 @@ import {
   VISUALIZER_CONSTANTS,
 } from "$lib/utils/constants";
 import type { PlayerState } from "$lib/types/player.types";
+import type { AnalysisState } from "$lib/types/analysis.types"; // <-- Add this import
 import { createWaveformData } from "$lib/utils/waveform";
 
 const initialPlayerStateSnapshot: PlayerState = {
@@ -62,18 +64,33 @@ export class AudioOrchestrator {
   }
 
   // --- NEW PUBLIC METHODS ---
-  public async loadFromFile(file: File, initialState?: Partial<PlayerState>) {
-    await this._initiateLoadingProcess(file, initialState);
+  public async loadFromFile(
+    file: File,
+    initialData?: {
+      player?: Partial<PlayerState>;
+      analysis?: Partial<AnalysisState>;
+    },
+  ) {
+    await this._initiateLoadingProcess(file, initialData);
   }
 
-  public async loadFromUrl(url: string, initialState?: Partial<PlayerState>) {
-    await this._initiateLoadingProcess(url, initialState);
+  public async loadFromUrl(
+    url: string,
+    initialData?: {
+      player?: Partial<PlayerState>;
+      analysis?: Partial<AnalysisState>;
+    },
+  ) {
+    await this._initiateLoadingProcess(url, initialData);
   }
 
   // --- REFACTORED PRIVATE METHOD ---
   private async _initiateLoadingProcess(
     source: File | string,
-    initialState?: Partial<PlayerState>,
+    initialData?: {
+      player?: Partial<PlayerState>;
+      analysis?: Partial<AnalysisState>;
+    },
   ): Promise<void> {
     const sourceName = typeof source === "string" ? source : source.name;
     console.log(
@@ -129,9 +146,16 @@ export class AudioOrchestrator {
         VISUALIZER_CONSTANTS.SPEC_FIXED_WIDTH,
       );
 
+      const analysisOptions = initialData?.analysis;
+
       const initResults = await Promise.allSettled([
         audioEngine.initializeWorker(audioBuffer),
         dtmfService.initialize(16000),
+        // Pass the options to the analysis service initialize method
+        analysisService.initialize({
+          positiveThreshold: analysisOptions?.vadPositiveThreshold,
+          negativeThreshold: analysisOptions?.vadNegativeThreshold,
+        }),
         spectrogramService.initialize({ sampleRate: audioBuffer.sampleRate }),
       ]);
 
@@ -158,10 +182,15 @@ export class AudioOrchestrator {
         waveformData: waveformData,
       }));
 
-      if (initialState && Object.keys(initialState).length > 0) {
-        playerStore.update((s) => ({ ...s, ...initialState }));
-        if (initialState.currentTime) {
-          audioEngine.seek(initialState.currentTime);
+      // Also update the analysis store with the initial data
+      if (initialData?.analysis) {
+        analysisStore.update((s) => ({ ...s, ...initialData.analysis }));
+      }
+
+      if (initialData?.player && Object.keys(initialData.player).length > 0) {
+        playerStore.update((s) => ({ ...s, ...initialData.player }));
+        if (initialData.player.currentTime) {
+          audioEngine.seek(initialData.player.currentTime);
         }
       }
 

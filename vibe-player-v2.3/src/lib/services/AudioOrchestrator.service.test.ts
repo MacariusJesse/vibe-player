@@ -196,7 +196,7 @@ describe("AudioOrchestratorService", () => {
     vi.mocked(dtmfService.initialize).mockResolvedValue(undefined);
     vi.mocked(spectrogramService.initialize).mockResolvedValue(undefined);
 
-    await orchestrator.loadFromFile(mockFile, initialState);
+    await orchestrator.loadFromFile(mockFile, { player: initialState });
     await tick(); // Ensure all promises resolve and state updates complete
 
     // Assert against the store's value directly
