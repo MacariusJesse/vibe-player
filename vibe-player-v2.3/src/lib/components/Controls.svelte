@@ -6,6 +6,7 @@
     import { analysisStore } from '$lib/stores/analysis.store'; // <-- ADDED for VAD
     import { debounce } from '$lib/utils/async';
     import { get } from 'svelte/store'; // <-- Ensure get is imported
+    import analysisService from '$lib/services/analysis.service'; // <-- ADD THIS IMPORT
 
     const engine = audioEngine;
     $: controlsDisabled = !$playerStore.isPlayable || $playerStore.status === 'loading';
@@ -34,13 +35,11 @@
 
     // --- Debounced VAD Update (NEW) ---
     const debouncedSetVadThresholds = debounce(() => {
-        analysisStore.update(s => ({
-            ...s,
-            vadPositiveThreshold: vadPositive,
-            vadNegativeThreshold: vadNegative
-        }));
-        // Note: For live VAD updates, analysisService would need a method to re-init or update worker thresholds.
-        // For now, this just updates the store, which might be used on next file load by orchestrator.
+    // --- START: MODIFICATION ---
+    // Instead of just updating the store, call the service method.
+    // The service will handle updating the store after re-evaluation.
+    analysisService.updateVadThresholds(vadPositive, vadNegative);
+    // --- END: MODIFICATION ---
     }, 250);
 
     // --- Reactive Statements to Call Services ---

@@ -54,6 +54,7 @@ export const VAD_WORKER_MSG_TYPE = {
   INIT: "vad_init",
   PROCESS: "vad_process",
   RESET: "vad_reset",
+  UPDATE_CONFIG: "vad_update_config", // <-- ADD THIS
   INIT_SUCCESS: "vad_init_success",
   INIT_ERROR: "vad_init_error",
   PROCESS_RESULT: "vad_process_result",
@@ -70,16 +71,27 @@ export interface SileroVadInitPayload {
   negativeThreshold?: number;
 }
 
+export interface VadConfigPayload {
+  // <-- ADD THIS NEW INTERFACE
+  positiveThreshold: number;
+  negativeThreshold: number;
+}
+
 export interface SileroVadProcessPayload {
   audioFrame: Float32Array;
   timestamp?: number;
 }
 
-export interface SileroVadProcessResultPayload {
-  isSpeech: boolean;
-  timestamp: number;
+export interface VadSpeechProbability {
+  // <-- ADD THIS NEW INTERFACE
+  time: number;
   score: number;
-  audioFrame?: Float32Array;
+}
+
+export interface SileroVadProcessResultPayload {
+  // <-- MODIFY THIS INTERFACE
+  speechSegments: { start: number; end: number }[];
+  probabilities: VadSpeechProbability[];
 }
 
 export interface SileroVadStatusPayload {

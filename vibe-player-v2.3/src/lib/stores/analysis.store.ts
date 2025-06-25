@@ -1,16 +1,17 @@
 // vibe-player-v2.3/src/lib/stores/analysis.store.ts
 import { writable } from "svelte/store";
 import type { AnalysisState } from "$lib/types/analysis.types";
+import { VAD_CONSTANTS } from "$lib/utils"; // <-- ADD THIS IMPORT
 
 const initialState: AnalysisState = {
   vadStatus: undefined,
-  lastVadResult: null,
   isSpeaking: undefined,
-  vadStateResetted: undefined,
   vadError: null,
   vadInitialized: false,
-  vadPositiveThreshold: 0.5, // Default value
-  vadNegativeThreshold: 0.35, // Default value
+  vadPositiveThreshold: VAD_CONSTANTS.DEFAULT_POSITIVE_THRESHOLD, // Use constant
+  vadNegativeThreshold: VAD_CONSTANTS.DEFAULT_NEGATIVE_THRESHOLD, // Use constant
+  vadProbabilities: [], // <-- ADD THIS
+  speechSegments: [], // <-- ADD THIS
 
   spectrogramStatus: undefined,
   spectrogramError: null,

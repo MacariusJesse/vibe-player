@@ -1,16 +1,19 @@
 // vibe-player-v2.3/src/lib/types/analysis.types.ts
-import type { SileroVadProcessResultPayload } from "$lib/types/worker.types";
+import type { VadSpeechProbability } from "$lib/types/worker.types"; // <-- ADD THIS IMPORT
 
 export interface AnalysisState {
   // VAD related properties
-  vadStatus?: string; // e.g., "VAD service initializing...", "VAD service initialized."
-  lastVadResult?: SileroVadProcessResultPayload | null;
+  vadStatus?: string;
   isSpeaking?: boolean;
-  vadStateResetted?: boolean;
   vadError?: string | null;
-  vadInitialized?: boolean; // To track VAD worker initialization status
-  vadPositiveThreshold?: number; // Added for VAD positive threshold
-  vadNegativeThreshold?: number; // Added for VAD negative threshold
+  vadInitialized?: boolean;
+  vadPositiveThreshold: number; // Keep this
+  vadNegativeThreshold: number; // Keep this
+
+  // --- ADD/MODIFY THESE ---
+  vadProbabilities: VadSpeechProbability[];
+  speechSegments: { start: number; end: number }[];
+  // --- END OF CHANGES ---
 
   // Spectrogram related properties
   spectrogramStatus?: string; // e.g., "Spectrogram worker initializing..."

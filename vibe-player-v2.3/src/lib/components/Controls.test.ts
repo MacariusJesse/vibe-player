@@ -7,12 +7,21 @@ import audioEngineService from "$lib/services/audioEngine.service";
 import { get, writable, type Writable } from "svelte/store";
 import type { PlayerState } from "$lib/types/player.types";
 
+import analysisService from "$lib/services/analysis.service";
+
 // Minimal AnalysisState for mocking based on component usage
 interface MockAnalysisState {
   vadPositiveThreshold: number;
   vadNegativeThreshold: number;
   // Add other fields if Controls.svelte starts using them
 }
+
+// Mock analysisService
+vi.mock("$lib/services/analysis.service", () => ({
+  default: {
+    updateVadThresholds: vi.fn(),
+  },
+}));
 
 // Mock playerStore
 vi.mock("$lib/stores/player.store", async () => {
@@ -240,7 +249,9 @@ describe("Controls.svelte", () => {
     expect(audioEngineService.setGain).toHaveBeenCalledWith(1.3);
   });
 
-  it("updates analysisStore with debounce when VAD positive threshold slider is moved", async () => {
+  // Inside the describe block...
+
+  it("calls analysisService.updateVadThresholds with debounce when VAD positive threshold slider is moved", async () => {
     render(Controls);
     act(() => {
       mockPlayerStore.update((s) => ({ ...s, isPlayable: true }));
@@ -250,21 +261,19 @@ describe("Controls.svelte", () => {
       "vad-positive-slider-input",
     );
 
-    await fireEvent.input(vadPositiveSlider, { target: { value: "0.7" } });
     await fireEvent.input(vadPositiveSlider, { target: { value: "0.75" } });
 
-    const initialStoreValue = get(mockAnalysisStore).vadPositiveThreshold;
-    expect(get(mockAnalysisStore).vadPositiveThreshold).toBe(initialStoreValue); // Not updated yet
+    expect(analysisService.updateVadThresholds).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(250);
 
-    await vi.advanceTimersByTimeAsync(250); // VAD debounce is 250ms
-
-    expect(get(mockAnalysisStore).vadPositiveThreshold).toBe(0.75);
-    expect(get(mockAnalysisStore).vadNegativeThreshold).toBe(
+    expect(analysisService.updateVadThresholds).toHaveBeenCalledTimes(1);
+    expect(analysisService.updateVadThresholds).toHaveBeenCalledWith(
+      0.75,
       initialAnalysisState.vadNegativeThreshold,
-    ); // Ensure other value didn't change
+    );
   });
 
-  it("updates analysisStore with debounce when VAD negative threshold slider is moved", async () => {
+  it("calls analysisService.updateVadThresholds with debounce when VAD negative threshold slider is moved", async () => {
     render(Controls);
     act(() => {
       mockPlayerStore.update((s) => ({ ...s, isPlayable: true }));
@@ -274,18 +283,16 @@ describe("Controls.svelte", () => {
       "vad-negative-slider-input",
     );
 
-    await fireEvent.input(vadNegativeSlider, { target: { value: "0.3" } });
-    await fireEvent.input(vadNegativeSlider, { target: { value: "0.35" } });
+    await fireEvent.input(vadNegativeSlider, { target: { value: "0.25" } });
 
-    const initialStoreValue = get(mockAnalysisStore).vadNegativeThreshold;
-    expect(get(mockAnalysisStore).vadNegativeThreshold).toBe(initialStoreValue); // Not updated yet
+    expect(analysisService.updateVadThresholds).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(250);
 
-    await vi.advanceTimersByTimeAsync(250); // VAD debounce is 250ms
-
-    expect(get(mockAnalysisStore).vadNegativeThreshold).toBe(0.35);
-    expect(get(mockAnalysisStore).vadPositiveThreshold).toBe(
+    expect(analysisService.updateVadThresholds).toHaveBeenCalledTimes(1);
+    expect(analysisService.updateVadThresholds).toHaveBeenCalledWith(
       initialAnalysisState.vadPositiveThreshold,
-    ); // Ensure other value didn't change
+      0.25,
+    );
   });
 
   it("disables all controls when not playable", async () => {

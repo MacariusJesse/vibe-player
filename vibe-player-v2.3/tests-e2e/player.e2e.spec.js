@@ -471,3 +471,44 @@ test.describe("Vibe Player V2 E2E", () => {
     await expect(playerPage.playButton).toHaveText(/Play/i, { timeout: 2000 });
   });
 });
+
+test.describe("Live VAD Tuning", () => {
+  test("should update waveform highlights when VAD thresholds are changed", async ({
+    page,
+  }) => {
+    // We use the DTMF file as it has clear speech and non-speech parts.
+    await playerPage.loadAudioFile(DTMF_TEST_AUDIO_FILE);
+    await playerPage.expectControlsToBeReadyForPlayback();
+
+    const waveformCanvas = page.getByTestId("waveform-canvas");
+
+    // 1. Wait for initial VAD analysis to complete and get the initial segment count.
+    await expect(waveformCanvas).toHaveAttribute(
+      "data-speech-segment-count",
+      /^[1-9]\d*$/,
+      { timeout: 20000 },
+    );
+    const initialSegmentCount = await waveformCanvas.getAttribute(
+      "data-speech-segment-count",
+    );
+    expect(parseInt(initialSegmentCount, 10)).toBeGreaterThan(0);
+
+    // 2. Set VAD positive threshold to an extremely high value (0.99), which should detect no speech.
+    await playerPage.setSliderValue(playerPage.vadPositiveSliderInput, 0.99);
+
+    // 3. Assert that the number of speech segments drops to 0.
+    await expect(
+      waveformCanvas,
+      "Segment count should drop to zero with a very high threshold",
+    ).toHaveAttribute("data-speech-segment-count", "0", { timeout: 5000 });
+
+    // 4. Set VAD positive threshold back to a low value, which should detect speech again.
+    await playerPage.setSliderValue(playerPage.vadPositiveSliderInput, 0.1);
+
+    // 5. Assert that speech segments are re-detected.
+    await expect(
+      waveformCanvas,
+      "Segment count should increase again with a low threshold",
+    ).not.toHaveAttribute("data-speech-segment-count", "0", { timeout: 5000 });
+  });
+});

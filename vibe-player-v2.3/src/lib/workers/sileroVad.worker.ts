@@ -1,14 +1,17 @@
 // vibe-player-v2.3/src/lib/workers/sileroVad.worker.ts
 import * as ort from "onnxruntime-web";
 import type {
+  VadConfigPayload,
+  VadSpeechProbability,
+  WorkerMessage,
   SileroVadInitPayload,
   SileroVadProcessPayload,
   SileroVadProcessResultPayload,
-  WorkerMessage,
 } from "../types/worker.types";
 import { VAD_WORKER_MSG_TYPE } from "../types/worker.types";
 import { assert } from "../utils/assert";
 
+// --- Worker State ---
 let vadSession: ort.InferenceSession | null = null;
 let sampleRate: number = 16000;
 let frameSamples: number = 1536;
@@ -16,127 +19,102 @@ let positiveThreshold: number = 0.5;
 let negativeThreshold: number = 0.35;
 let _h: ort.Tensor | null = null;
 let _c: ort.Tensor | null = null;
-const srData = new Int32Array(1);
 let srTensor: ort.Tensor | null = null;
+let allProbabilities: VadSpeechProbability[] = [];
 
+// --- Helper Functions ---
+function calculateSegments(
+  probabilities: VadSpeechProbability[],
+  positive: number,
+  negative: number,
+): { start: number; end: number }[] {
+  const segments: { start: number; end: number }[] = [];
+  let currentSegment: { start: number; end: number } | null = null;
+
+  probabilities.forEach((prob) => {
+    if (prob.score >= positive && !currentSegment) {
+      currentSegment = { start: prob.time, end: prob.time };
+    }
+    if (prob.score < negative && currentSegment) {
+      currentSegment.end = prob.time;
+      segments.push(currentSegment);
+      currentSegment = null;
+    }
+  });
+
+  if (currentSegment) {
+    // If the last probability was positive, end the segment at the last probability time
+    if (probabilities.length > 0) {
+      currentSegment.end = probabilities[probabilities.length - 1].time;
+      segments.push(currentSegment);
+    }
+  }
+  return segments;
+}
+
+// --- Message Handler ---
 self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   const { type, payload, messageId } = event.data;
 
   try {
     switch (type) {
-      case VAD_WORKER_MSG_TYPE.INIT:
+      case VAD_WORKER_MSG_TYPE.INIT: {
         const initPayload = payload as SileroVadInitPayload;
-
-        // --- ADD THESE ASSERTIONS ---
-        assert(
-          initPayload && typeof initPayload === "object",
-          "INIT payload is missing or not an object.",
-        );
         assert(initPayload.origin, "INIT payload is missing `origin`.");
-        assert(
-          initPayload.modelBuffer &&
-            initPayload.modelBuffer instanceof ArrayBuffer,
-          "INIT payload is missing a valid `modelBuffer`.",
+        ort.env.wasm.wasmPaths = `${initPayload.origin}/`;
+        vadSession = await ort.InferenceSession.create(
+          initPayload.modelBuffer,
+          {
+            executionProviders: ["wasm"],
+          },
         );
-        assert(
-          typeof initPayload.sampleRate === "number",
-          "INIT payload is missing `sampleRate`.",
-        );
-        // --- END ASSERTIONS ---
-
         sampleRate = initPayload.sampleRate;
         frameSamples = initPayload.frameSamples;
-        positiveThreshold = initPayload.positiveThreshold || positiveThreshold;
-        negativeThreshold = initPayload.negativeThreshold || negativeThreshold;
-
-        // --- THE FIX ---
-        if (!initPayload.origin) {
-          throw new Error(
-            "SileroVadWorker INIT: `origin` is missing in payload.",
-          );
-        }
-        // Ensure the path has a trailing slash before ORT uses it.
-        ort.env.wasm.wasmPaths = `${initPayload.origin}/`;
-        // --- END FIX ---
-
-        if (!initPayload.modelBuffer) {
-          throw new Error(
-            "SileroVadWorker INIT: modelBuffer is missing in payload",
-          );
-        }
-
-        try {
-          vadSession = await ort.InferenceSession.create(
-            initPayload.modelBuffer,
-            { executionProviders: ["wasm"] },
-          );
-        } catch (e) {
-          const ortError = e as Error;
-          throw new Error(
-            `ONNX session creation failed: ${ortError.message}. Check WASM paths and model buffer.`,
-          );
-        }
-
+        positiveThreshold = initPayload.positiveThreshold || 0.5;
+        negativeThreshold = initPayload.negativeThreshold || 0.35;
         _h = new ort.Tensor(
           "float32",
-          new Float32Array(2 * 1 * 64).fill(0),
+          new Float32Array(128).fill(0),
           [2, 1, 64],
         );
         _c = new ort.Tensor(
           "float32",
-          new Float32Array(2 * 1 * 64).fill(0),
+          new Float32Array(128).fill(0),
           [2, 1, 64],
         );
-        srData[0] = sampleRate;
-        srTensor = new ort.Tensor("int32", srData, [1]);
-
+        srTensor = new ort.Tensor("int32", new Int32Array([sampleRate]), [1]);
+        allProbabilities = [];
         self.postMessage({ type: VAD_WORKER_MSG_TYPE.INIT_SUCCESS, messageId });
         break;
+      }
 
-      case VAD_WORKER_MSG_TYPE.PROCESS:
-        if (!vadSession || !_h || !_c || !srTensor) {
-          throw new Error("VAD worker not initialized or tensors not ready.");
-        }
-        const processPayload = payload as SileroVadProcessPayload;
-
-        // --- ADD THIS ASSERTION ---
-        assert(
-          processPayload.audioFrame &&
-            processPayload.audioFrame instanceof Float32Array,
-          "PROCESS payload is missing a valid `audioFrame`.",
-        );
-        // --- END ASSERTION ---
-
-        const audioFrame = processPayload.audioFrame;
-
-        if (audioFrame.length !== frameSamples) {
-          throw new Error(
-            `Input audio frame size ${audioFrame.length} does not match expected frameSamples ${frameSamples}`,
-          );
-        }
+      case VAD_WORKER_MSG_TYPE.PROCESS: {
+        if (!vadSession || !_h || !_c || !srTensor)
+          throw new Error("VAD not initialized.");
+        const { audioFrame, timestamp } = payload as SileroVadProcessPayload;
+        assert(audioFrame, "PROCESS payload missing `audioFrame`.");
 
         const inputTensor = new ort.Tensor("float32", audioFrame, [
           1,
           audioFrame.length,
         ]);
-        const feeds: Record<string, ort.Tensor> = {
-          input: inputTensor,
-          sr: srTensor,
-          h: _h,
-          c: _c,
-        };
-
+        const feeds = { input: inputTensor, sr: srTensor, h: _h, c: _c };
         const results = await vadSession.run(feeds);
-        const outputScore = (results.output.data as Float32Array)[0];
+
         _h = results.hn;
         _c = results.cn;
+        const score = (results.output.data as Float32Array)[0];
 
-        const isSpeech = outputScore >= positiveThreshold;
+        allProbabilities.push({ time: timestamp!, score });
 
+        const speechSegments = calculateSegments(
+          allProbabilities,
+          positiveThreshold,
+          negativeThreshold,
+        );
         const resultPayload: SileroVadProcessResultPayload = {
-          isSpeech: isSpeech,
-          timestamp: payload.timestamp || 0,
-          score: outputScore,
+          speechSegments,
+          probabilities: allProbabilities,
         };
         self.postMessage({
           type: VAD_WORKER_MSG_TYPE.PROCESS_RESULT,
@@ -144,37 +122,51 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           messageId,
         });
         break;
+      }
 
-      case VAD_WORKER_MSG_TYPE.RESET:
-        if (_h && _c) {
-          _h.data.fill(0);
-          _c.data.fill(0);
-        }
+      case VAD_WORKER_MSG_TYPE.UPDATE_CONFIG: {
+        const { positiveThreshold: newPos, negativeThreshold: newNeg } =
+          payload as VadConfigPayload;
+        positiveThreshold = newPos;
+        negativeThreshold = newNeg;
+        const speechSegments = calculateSegments(
+          allProbabilities,
+          positiveThreshold,
+          negativeThreshold,
+        );
+        const resultPayload: SileroVadProcessResultPayload = {
+          speechSegments,
+          probabilities: allProbabilities, // Send back the original probabilities
+        };
         self.postMessage({
-          type: `${VAD_WORKER_MSG_TYPE.RESET}_SUCCESS`,
+          type: VAD_WORKER_MSG_TYPE.PROCESS_RESULT,
+          payload: resultPayload,
           messageId,
         });
         break;
+      }
 
-      default:
-        self.postMessage({
-          type: "unknown_message",
-          error: `Unknown message type: ${type}`,
-          messageId,
-        });
+      case VAD_WORKER_MSG_TYPE.RESET: {
+        _h = new ort.Tensor(
+          "float32",
+          new Float32Array(128).fill(0),
+          [2, 1, 64],
+        );
+        _c = new ort.Tensor(
+          "float32",
+          new Float32Array(128).fill(0),
+          [2, 1, 64],
+        );
+        allProbabilities = [];
+        // No need to post a message back, or if so, define a RESET_SUCCESS type
+        break;
+      }
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    const errorStack = error instanceof Error ? error.stack : undefined;
-    console.error(
-      `Error in SileroVadWorker (type: ${type}):`,
-      errorMessage,
-      errorStack,
-    );
-    self.postMessage({
-      type: `${type}_ERROR` as string,
-      error: errorMessage,
-      messageId,
-    });
+    const e = error as Error;
+    // Ensure type is a string before appending _ERROR
+    const errorType =
+      typeof type === "string" ? `${type}_ERROR` : "UNKNOWN_WORKER_ERROR";
+    self.postMessage({ type: errorType, error: e.message, messageId });
   }
 };

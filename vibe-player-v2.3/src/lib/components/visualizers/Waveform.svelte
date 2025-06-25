@@ -1,12 +1,15 @@
 <!-- vibe-player-v2.3/src/lib/components/visualizers/Waveform.svelte -->
 
+<!-- vibe-player-v2.3/src/lib/components/visualizers/Waveform.svelte -->
 <script lang="ts">
     import { onMount, onDestroy } from 'svelte';
     import { playerStore } from '$lib/stores/player.store';
+    import { analysisStore } from '$lib/stores/analysis.store'; // <-- ADD THIS
     import { VISUALIZER_CONSTANTS } from '$lib/utils/constants'; // For colors etc.
     import { get } from 'svelte/store'; // To read store value once if needed
 
     let canvasElement: HTMLCanvasElement;
+    let speechSegments: { start: number, end: number }[] = []; // <-- ADD THIS
     let canvasCtx: CanvasRenderingContext2D | null = null;
     let waveformData: number[][] = []; // Store current waveform data
 
@@ -25,6 +28,16 @@
         }
     });
 
+    // --- START: ADD THIS SUBSCRIPTION ---
+    analysisStore.subscribe(value => {
+        if (value.speechSegments) {
+            speechSegments = value.speechSegments;
+            drawWaveform(); // Redraw when segments change
+        }
+    });
+    // --- END: ADD THIS SUBSCRIPTION ---
+
+
     function clearCanvas() {
         if (canvasCtx && canvasElement) {
             canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
@@ -34,6 +47,11 @@
     function drawWaveform() {
         if (!canvasCtx || !canvasElement || !waveformData || waveformData.length === 0) {
             clearCanvas();
+            // Even if no waveform data, speech segments might still be relevant to draw or clear
+            // For now, let's ensure canvas is clear if no waveform
+            if (canvasCtx && canvasElement) {
+                 canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            }
             return;
         }
 
@@ -43,6 +61,22 @@
         const channelHeight = height / numChannels;
 
         canvasCtx.clearRect(0, 0, width, height);
+
+        // --- START: ADD THIS HIGHLIGHTING LOGIC ---
+        // Draw speech segment highlights first (behind the waveform)
+        if (speechSegments.length > 0 && get(playerStore).duration > 0) {
+            canvasCtx.fillStyle = VISUALIZER_CONSTANTS.WAVEFORM_COLOR_SPEECH
+                ? VISUALIZER_CONSTANTS.WAVEFORM_COLOR_SPEECH + '4D' // Add alpha if defined
+                : 'rgba(0, 255, 0, 0.3)'; // Default fallback with alpha
+            const duration = get(playerStore).duration;
+            for (const segment of speechSegments) {
+                const x = (segment.start / duration) * width;
+                const w = ((segment.end - segment.start) / duration) * width;
+                canvasCtx.fillRect(x, 0, Math.max(1,w), height); // Ensure min width of 1px for visibility
+            }
+        }
+        // --- END: ADD THIS HIGHLIGHTING LOGIC ---
+
         canvasCtx.strokeStyle = WAVEFORM_COLOR_DEFAULT;
         canvasCtx.lineWidth = 1;
 
@@ -101,5 +135,10 @@
 </script>
 
 <div class="card p-1 bg-surface-200-700-token aspect-[4/1] w-full h-full">
-    <canvas bind:this={canvasElement} class="w-full h-full"></canvas>
+    <canvas
+        bind:this={canvasElement}
+        class="w-full h-full"
+        data-testid="waveform-canvas"
+        data-speech-segment-count={speechSegments.length}
+    ></canvas>
 </div>
