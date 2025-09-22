@@ -54,6 +54,16 @@ describe("AudioOrchestratorService", () => {
   let consoleWarnSpy: SpyInstance;
   let consoleErrorSpy: SpyInstance;
 
+  // --- START: ADD THIS BLOCK ---
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  // --- END: ADD THIS BLOCK ---
+
   const initialPlayerState: PlayerState = {
     status: "idle",
     fileName: null,
@@ -151,7 +161,7 @@ describe("AudioOrchestratorService", () => {
     vi.mocked(spectrogramService.initialize).mockResolvedValue(undefined);
 
     await orchestrator.loadFromFile(mockFile, undefined);
-    await tick(); // --- FIX: Wait for async error handling ---
+    await tick(); // <-- ADD THIS
 
     const finalStatus = get(statusStore);
     // --- FIX: Check the final status correctly ---
@@ -171,7 +181,7 @@ describe("AudioOrchestratorService", () => {
     );
 
     await orchestrator.loadFromFile(mockFile, undefined);
-    await tick();
+    await tick(); // <-- ADD THIS
 
     const finalPlayerState = get(playerStore);
     expect(finalPlayerState.isPlayable).toBe(true); // Should still be playable
@@ -197,7 +207,7 @@ describe("AudioOrchestratorService", () => {
     vi.mocked(spectrogramService.initialize).mockResolvedValue(undefined);
 
     await orchestrator.loadFromFile(mockFile, { player: initialState });
-    await tick(); // Ensure all promises resolve and state updates complete
+    await tick(); // <-- ADD THIS
 
     // Assert against the store's value directly
     const finalPlayerState = get(playerStore);
@@ -220,8 +230,27 @@ describe("AudioOrchestratorService", () => {
       .mockResolvedValue(undefined); // Mock it to resolve immediately
 
     await orchestrator.loadFromFile(mockFile, undefined);
-    await tick(); // Allow any immediate microtasks to clear
+    await tick(); // <-- ADD THIS
 
     expect(unlockAudioSpy).toHaveBeenCalledTimes(1);
   });
+
+  // --- START: ADD THIS NEW TEST CASE ---
+  it("should timeout and show an error if reading the file buffer takes too long", async () => {
+    const nonResolvingPromise = new Promise<ArrayBuffer>(() => {});
+    const hangingFile = new File([new ArrayBuffer(10)], "hanging.mp3");
+    vi.spyOn(hangingFile, "arrayBuffer").mockReturnValue(nonResolvingPromise);
+
+    // Call the method, which will run but not complete
+    orchestrator.loadFromFile(hangingFile, undefined);
+
+    // Advance time past the timeout threshold
+    await vi.advanceTimersByTimeAsync(16000); // Timeout is 15s
+
+    // Check the final state of the status store
+    const finalStatus = get(statusStore);
+    expect(finalStatus.type).toBe("error");
+    expect(finalStatus.message).toContain("File reading timed out");
+  });
+  // --- END: ADD THIS NEW TEST CASE ---
 });

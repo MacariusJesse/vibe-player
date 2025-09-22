@@ -1,5 +1,7 @@
 // vibe-player-v2.3/tests-e2e/PlayerPage.mjs
 import { expect } from "@playwright/test";
+import fs from "fs";
+import path from "path";
 
 export class PlayerPage {
   /**
@@ -59,13 +61,27 @@ export class PlayerPage {
   }
 
   /**
-   * Loads an audio file using the file input.
-   * @param {string} fileName - The path to the file, usually within the 'static' directory.
+   * [REVISED] Loads an audio file using a buffer.
+   * This is more robust in CI environments than passing a file path.
+   * @param {string} relativeFilePath - The path to the file relative to the project root.
    */
-  async loadAudioFile(fileName) {
-    const filePath = `${fileName}`;
-    console.log(`[Test Runner Log] Loading audio file from path: ${filePath}`);
-    await this.fileInput.setInputFiles(filePath);
+  async loadAudioFile(relativeFilePath) {
+    console.log(
+      `[Test Runner Log] Reading file into buffer: ${relativeFilePath}`,
+    );
+    // Resolve the absolute path to the file on the CI runner
+    const absoluteFilePath = path.resolve(relativeFilePath);
+    const buffer = fs.readFileSync(absoluteFilePath);
+    const fileName = path.basename(relativeFilePath);
+
+    console.log(
+      `[Test Runner Log] Setting file input from buffer. Name: ${fileName}, Size: ${buffer.length}`,
+    );
+    await this.fileInput.setInputFiles({
+      name: fileName,
+      mimeType: "audio/wav", // Adjust mimeType as needed, e.g., 'audio/mpeg' for mp3
+      buffer: buffer,
+    });
     console.log(`[Test Runner Log] File input set for: ${fileName}`);
   }
 

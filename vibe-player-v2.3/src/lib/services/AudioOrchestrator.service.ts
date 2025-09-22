@@ -19,6 +19,9 @@ import type { PlayerState } from "$lib/types/player.types";
 import type { AnalysisState } from "$lib/types/analysis.types"; // <-- Add this import
 import { createWaveformData } from "$lib/utils/waveform";
 
+// --- ADD THIS CONSTANT ---
+const FILE_READ_TIMEOUT_MS = 15000; // 15 seconds
+
 const initialPlayerStateSnapshot: PlayerState = {
   status: "idle",
   fileName: null,
@@ -137,7 +140,33 @@ export class AudioOrchestrator {
           throw new Error(`Failed to fetch URL: ${response.statusText}`);
         arrayBuffer = await response.arrayBuffer();
       } else {
-        arrayBuffer = await source.arrayBuffer();
+        // --- START OF CODE FIX ---
+        console.log(
+          "[AO-LOG] Attempting to get ArrayBuffer from File object with timeout...",
+        );
+
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `File reading timed out after ${FILE_READ_TIMEOUT_MS / 1000} seconds.`,
+                ),
+              ),
+            FILE_READ_TIMEOUT_MS,
+          ),
+        );
+
+        arrayBuffer = await Promise.race([
+          source.arrayBuffer(),
+          timeoutPromise,
+        ]);
+
+        console.log(
+          "[AO-LOG] Successfully got ArrayBuffer. Size: " +
+            arrayBuffer.byteLength,
+        );
+        // --- END OF CODE FIX ---
       }
 
       const audioBuffer = await audioEngine.decodeAudioData(arrayBuffer);
