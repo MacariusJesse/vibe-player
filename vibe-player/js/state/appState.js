@@ -166,7 +166,7 @@ class AppState {
         // console.log("AppState.deserialize: Processed hash string.");
     }
 
-    serialize(currentPosition) {
+    serialize(currentPosition = null) {
         const searchParams = new URLSearchParams();
 
         // Ensure Constants and its nested properties are available
@@ -197,12 +197,24 @@ class AppState {
         if (this.params.audioUrl) { // Check for truthiness (not null or empty string)
             searchParams.set(C_URL_KEYS.AUDIO_URL, this.params.audioUrl);
         }
-        // Using a small threshold like 0.1s to avoid writing 't=0.00' for very start.
+        // Only include currentPosition if explicitly provided (for on-demand updates)
+        // This prevents reactive URL updates from including currentTime
         if (typeof currentPosition === 'number' && currentPosition > 0.1) {
             searchParams.set(C_URL_KEYS.TIME, currentPosition.toFixed(2));
         }
         // console.log("AppState.serialize: generated hash params:", searchParams.toString());
         return searchParams.toString();
+    }
+
+    /**
+     * Serializes current state including currentTime for on-demand URL updates.
+     * This should be called explicitly on user interactions like pause or seek.
+     * @public
+     * @param {number} currentTime - The current playback time to include in URL
+     * @returns {string} URL hash string with currentTime included
+     */
+    serializeWithCurrentTime(currentTime) {
+        return this.serialize(currentTime);
     }
 }
 

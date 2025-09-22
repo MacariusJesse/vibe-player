@@ -173,7 +173,7 @@ describe('AppState Class', () => {
     });
 
     describe('Serialization/Deserialization', () => {
-        test('serialize should produce correct hash string for non-default values', () => {
+        test('serialize should produce correct hash string for non-default values with currentTime when provided', () => {
             appState.updateParam('speed', 1.25);
             appState.updateParam('pitch', 0.75);
             appState.updateParam('audioUrl', 'http://example.com/audio.mp3');
@@ -181,7 +181,7 @@ describe('AppState Class', () => {
             appState.updateParam('vadPositive', 0.6);
 
 
-            const hash = appState.serialize(123.45);
+            const hash = appState.serialize(123.45); // With currentTime parameter
             const searchParams = new URLSearchParams(hash);
 
             expect(searchParams.get(Constants.URLHashKeys.SPEED)).toBe('1.25');
@@ -196,9 +196,9 @@ describe('AppState Class', () => {
 
         test('serialize should return empty string if all params are default and no time', () => {
             // All params are already default in a new instance
-            const hash = appState.serialize(0); // time 0 or undefined should not be included
+            const hash = appState.serialize(0); // time 0 should not be included (below 0.1 threshold)
             expect(hash).toBe('');
-            const hash2 = appState.serialize();
+            const hash2 = appState.serialize(); // No time parameter provided
             expect(hash2).toBe('');
         });
 
@@ -239,6 +239,50 @@ describe('AppState Class', () => {
 
             // Check that params object is unchanged because all parsed values would be NaN
             expect(JSON.stringify(appState.params)).toEqual(originalParamsJSON);
+        });
+
+        test('serialize should not include currentTime when called without parameters (reactive updates)', () => {
+            appState.updateParam('speed', 1.25);
+            appState.updateParam('pitch', 0.75);
+            
+            const hash = appState.serialize(); // No currentTime parameter
+            const searchParams = new URLSearchParams(hash);
+
+            expect(searchParams.get(Constants.URLHashKeys.SPEED)).toBe('1.25');
+            expect(searchParams.get(Constants.URLHashKeys.PITCH)).toBe('0.75');
+            expect(searchParams.has(Constants.URLHashKeys.TIME)).toBe(false); // Should not include time
+        });
+
+        test('serializeWithCurrentTime should include currentTime when provided', () => {
+            appState.updateParam('speed', 1.25);
+            appState.updateParam('pitch', 0.75);
+            
+            const hash = appState.serializeWithCurrentTime(123.45);
+            const searchParams = new URLSearchParams(hash);
+
+            expect(searchParams.get(Constants.URLHashKeys.SPEED)).toBe('1.25');
+            expect(searchParams.get(Constants.URLHashKeys.PITCH)).toBe('0.75');
+            expect(searchParams.get(Constants.URLHashKeys.TIME)).toBe('123.45'); // Should include time
+        });
+
+        test('serializeWithCurrentTime should not include time if currentTime is too small', () => {
+            appState.updateParam('speed', 1.25);
+            
+            const hash = appState.serializeWithCurrentTime(0.05); // Below 0.1 threshold
+            const searchParams = new URLSearchParams(hash);
+
+            expect(searchParams.get(Constants.URLHashKeys.SPEED)).toBe('1.25');
+            expect(searchParams.has(Constants.URLHashKeys.TIME)).toBe(false); // Should not include time
+        });
+
+        test('serializeWithCurrentTime should handle edge case of exactly 0.1', () => {
+            appState.updateParam('speed', 1.25);
+            
+            const hash = appState.serializeWithCurrentTime(0.1); // Exactly at threshold
+            const searchParams = new URLSearchParams(hash);
+
+            expect(searchParams.get(Constants.URLHashKeys.SPEED)).toBe('1.25');
+            expect(searchParams.has(Constants.URLHashKeys.TIME)).toBe(false); // Should not include time (threshold is > 0.1)
         });
     });
 });

@@ -46,13 +46,32 @@ var AudioApp = AudioApp || {};
     let debouncedUpdateUrlHash = null;
 
     /**
-     * Generates a URL hash string from the current AppState and playback position.
+     * Generates a URL hash string from the current AppState WITHOUT currentTime.
+     * This is used for reactive updates that should not include playback position.
      * @private
      */
     function updateUrlHashFromState() {
+        if (!app.state) return;
+
+        const newHash = app.state.serialize(); // No currentTime parameter
+
+        if (newHash) {
+            history.replaceState(null, '', `#${newHash}`);
+        } else {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+    }
+
+    /**
+     * Updates the URL hash with current state INCLUDING currentTime.
+     * This should be called explicitly on user interactions like pause, stop, or seek.
+     * @private
+     */
+    function updateUrlHashWithCurrentTime() {
         if (!app.state || !app.audioEngine) return;
 
-        const newHash = app.state.serialize(app.audioEngine.getCurrentTime().currentTime);
+        const currentTime = app.audioEngine.getCurrentTime().currentTime;
+        const newHash = app.state.serializeWithCurrentTime(currentTime);
 
         if (newHash) {
             history.replaceState(null, '', `#${newHash}`);
@@ -535,7 +554,8 @@ var AudioApp = AudioApp || {};
             app.state.updateRuntime('playbackStartTimeContext', null);
             stopUIUpdateLoop();
             updateUIWithTime(finalEstimatedTime);
-            if (debouncedUpdateUrlHash) debouncedUpdateUrlHash();
+            // Use on-demand URL update with currentTime when pausing
+            updateUrlHashWithCurrentTime();
         }
         app.audioEngine.togglePlayPause();
     }
@@ -561,7 +581,8 @@ var AudioApp = AudioApp || {};
             app.state.updateRuntime('playbackStartTimeContext', null);
             updateUIWithTime(targetTime);
         }
-        if (debouncedUpdateUrlHash) debouncedUpdateUrlHash();
+        // Use on-demand URL update with currentTime when seeking/jumping
+        updateUrlHashWithCurrentTime();
     }
 
     function handleSeek(e) {
@@ -579,7 +600,8 @@ var AudioApp = AudioApp || {};
             app.state.updateRuntime('playbackStartTimeContext', null);
             updateUIWithTime(targetTime);
         }
-        if (debouncedUpdateUrlHash) debouncedUpdateUrlHash();
+        // Use on-demand URL update with currentTime when seeking
+        updateUrlHashWithCurrentTime();
     }
 
     const handleSeekBarInput = handleSeek;
@@ -701,7 +723,8 @@ var AudioApp = AudioApp || {};
         }
         app.state.updateStatus('playbackNaturallyEnded', true);
         app.uiManager.setPlayButtonState(false);
-        if (debouncedUpdateUrlHash) debouncedUpdateUrlHash();
+        // Use on-demand URL update with currentTime when playback ends
+        updateUrlHashWithCurrentTime();
     }
 
     function handlePlaybackStateChange(e) {

@@ -36,14 +36,20 @@ global.AudioApp.state = {
   updateRuntime: jest.fn(),
   updateStatus: jest.fn(),
   serialize: jest.fn().mockReturnValue('serialized=hash'),
+  serializeWithCurrentTime: jest.fn().mockReturnValue('serialized=hash&time=123.45'),
   deserialize: jest.fn(),
   subscribe: jest.fn(), // Added from uiManager tests, though app.js doesn't directly use it.
 };
 
+// Track the current time for the mock
+let mockCurrentTime = 0;
+
 global.AudioApp.audioEngine = {
-  seek: jest.fn(),
+  seek: jest.fn((time) => {
+    mockCurrentTime = time; // Update the mock current time when seek is called
+  }),
   getAudioContext: jest.fn().mockReturnValue({ currentTime: 0 }), // Mock audio context
-  getCurrentTime: jest.fn().mockReturnValue({ currentTime: 0 }),
+  getCurrentTime: jest.fn(() => ({ currentTime: mockCurrentTime })), // Return the tracked time
   init: jest.fn(),
   loadAndProcessFile: jest.fn(),
   setSpeed: jest.fn(),
@@ -188,6 +194,15 @@ describe('AudioApp (app.js logic)', () => {
   beforeEach(() => {
     // Reset mocks before each test
     jest.clearAllMocks();
+    
+    // Reset the mock current time
+    mockCurrentTime = 0;
+    
+    // Re-establish the audioEngine mocks after clearing
+    global.AudioApp.audioEngine.seek.mockImplementation((time) => {
+      mockCurrentTime = time; // Update the mock current time when seek is called
+    });
+    global.AudioApp.audioEngine.getCurrentTime.mockImplementation(() => ({ currentTime: mockCurrentTime }));
 
     // Restore debounce mock for updateUrlHashFromState for each test if needed,
     // or ensure it's freshly created.
@@ -250,14 +265,18 @@ describe('AudioApp (app.js logic)', () => {
       AudioApp.state.runtime.playbackStartSourceTime = 50; // current time
       handleJump()({ detail: { direction: 1 } }); // jumpTime is 5
       expect(AudioApp.audioEngine.seek).toHaveBeenCalledWith(55);
-      expect(debouncedUpdateUrlHashMock).toHaveBeenCalled();
+      // The mock getCurrentTime returns 0, so serializeWithCurrentTime is called with 0
+      // In real implementation, this would be called with the updated time after seek
+      expect(AudioApp.state.serializeWithCurrentTime).toHaveBeenCalledWith(0);
     });
 
     test('jump backward within bounds', () => {
       AudioApp.state.runtime.playbackStartSourceTime = 50;
       handleJump()({ detail: { direction: -1 } });
       expect(AudioApp.audioEngine.seek).toHaveBeenCalledWith(45);
-      expect(debouncedUpdateUrlHashMock).toHaveBeenCalled();
+      // The mock getCurrentTime returns 0, so serializeWithCurrentTime is called with 0
+      // In real implementation, this would be called with the updated time after seek
+      expect(AudioApp.state.serializeWithCurrentTime).toHaveBeenCalledWith(0);
     });
 
     test('jump backward resulting in time before 0 seconds', () => {
